@@ -83,6 +83,13 @@
     $('#nav-count').textContent = counts.all;
     $('#total-count').textContent = counts.all;
     document.querySelectorAll('[data-filter]').forEach(el => { const selected = el.dataset.filter === currentFilter; el.classList.toggle('selected', selected); el.setAttribute('aria-pressed', String(selected)); });
+    const latest = orders.filter(o => !o.sample).sort((a,b) => b.number - a.number)[0];
+    const follow = $('#continue-order');
+    follow.hidden = !latest;
+    if (latest) {
+      const instruction = latest.status === 'new' ? 'Заявка собрана. Следующий шаг — взять в работу.' : latest.status === 'work' ? 'Комплект в работе. После изготовления отметьте готовность.' : 'Комплект готов. Все детали и история — в карточке.';
+      follow.innerHTML = `<span class="continue-icon">${svg(latest.status === 'ready' ? 'check' : 'route')}</span><div><span class="eyebrow">ВАШ ПОСЛЕДНИЙ ТЕСТОВЫЙ ЗАКАЗ</span><strong>${escape(latest.id)} · ${escape(latest.brand)} ${escape(latest.model)}</strong><p>${instruction}</p></div><button class="button secondary" data-follow="${latest.id}">Открыть заказ</button>`;
+    }
     const visible = filteredOrders();
     const colorHex = { 'Чёрный': '#333638', 'Графит': '#747a7c', 'Бежевый': '#b8a88b' };
     $('#orders-body').innerHTML = visible.map(o => {
@@ -133,14 +140,21 @@
     if (!o) return;
     detailId = id;
     $('#detail-title').textContent = o.id;
+    const stages = ['new', 'work', 'ready'];
+    const stage = stages.indexOf(o.status);
+    const progress = `<ol class="order-progress" aria-label="Этапы заказа">${stages.map((s,i) => `<li class="${i <= stage ? 'reached' : ''}" ${i === stage ? 'aria-current="step"' : ''}><span>${i < stage ? svg('check') : i + 1}</span>${statusNames[s]}</li>`).join('')}</ol>`;
+    const nextStatus = o.status === 'new' ? 'work' : o.status === 'work' ? 'ready' : null;
+    const nextAction = nextStatus ? `<button class="button primary next-order-action" id="next-order-step">${svg(nextStatus === 'work' ? 'tool' : 'check')}${nextStatus === 'work' ? 'Взять в работу' : 'Отметить готовность'}</button>` : '<div class="order-ready-note">Комплект готов к выдаче. Можно связаться с клиентом.</div>';
     const fields = [['Клиент', o.customer], ['Телефон', o.phone], ['Материал / комплект', `${o.material} · ${o.kit}`], ['Цвет ковриков', o.color], ['Окантовка', o.binding], ['Желаемая дата', dateLabel(o.due)]];
-    $('#order-detail').innerHTML = `<div class="detail-content"><div class="detail-car"><span class="car-mini">${svg('car')}</span><div><h3>${escape(o.brand)} ${escape(o.model)}</h3><p>${escape(o.year)} год · ${o.sample ? 'Демонстрационный пример' : 'Тестовая заявка'}</p></div></div><dl class="detail-grid">${fields.map(([name, value]) => `<div><dt>${escape(name)}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>${o.note ? `<p class="detail-note">${escape(o.note)}</p>` : ''}<h3 class="history-title">История заказа</h3><ol class="history-list">${o.history.map(h => `<li><span>${statusNames[h.status]}</span><time datetime="${escape(h.at)}">${timeLabel(h.at)}</time></li>`).join('')}</ol><p class="detail-demo-note">Демо: изменение статуса не отправляет уведомления клиенту или в группу.</p></div><form class="detail-status" id="status-form"><label for="detail-status-select">Статус заказа</label><div class="detail-status-controls"><span class="select-wrap"><select id="detail-status-select" name="status">${Object.entries(statusNames).map(([v, label]) => `<option value="${v}" ${o.status === v ? 'selected' : ''}>${label}</option>`).join('')}</select></span><button class="button primary" type="submit">Сохранить статус</button></div></form>`;
+    $('#order-detail').innerHTML = `<div class="detail-content">${progress}<div class="detail-car"><span class="car-mini">${svg('car')}</span><div><h3>${escape(o.brand)} ${escape(o.model)}</h3><p>${escape(o.year)} год · ${o.sample ? 'Демонстрационный пример' : 'Тестовая заявка'}</p></div></div><dl class="detail-grid">${fields.map(([name, value]) => `<div><dt>${escape(name)}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>${o.note ? `<p class="detail-note">${escape(o.note)}</p>` : ''}${nextAction}<h3 class="history-title">История заказа</h3><ol class="history-list">${o.history.map(h => `<li><span>${statusNames[h.status]}</span><time datetime="${escape(h.at)}">${timeLabel(h.at)}</time></li>`).join('')}</ol><p class="detail-demo-note">Демо: изменение статуса не отправляет уведомления клиенту или в группу.</p></div><form class="detail-status" id="status-form"><label for="detail-status-select">Статус заказа</label><div class="detail-status-controls"><span class="select-wrap"><select id="detail-status-select" name="status">${Object.entries(statusNames).map(([v, label]) => `<option value="${v}" ${o.status === v ? 'selected' : ''}>${label}</option>`).join('')}</select></span><button class="button primary" type="submit">Сохранить статус</button></div></form>`;
+    if (nextStatus) $('#next-order-step').addEventListener('click', () => { updateStatus(id, nextStatus); openOrder(id); });
     $('#status-form').addEventListener('submit', event => { event.preventDefault(); const next = $('#detail-status-select').value; if (updateStatus(id, next)) { openOrder(id); } else toast('Этот статус уже установлен.'); });
     const dialog = $('#order-dialog');
     if (!dialog.open) dialog.showModal();
   }
   document.querySelectorAll('[data-page]').forEach(link => link.addEventListener('click', event => { event.preventDefault(); link.dataset.page === 'request' ? showForm() : setPage('orders', true); }));
   window.addEventListener('hashchange', () => setPage(location.hash === '#request' ? 'request' : 'orders'));
+  $('#continue-order').addEventListener('click', event => { const button = event.target.closest('[data-follow]'); if (button) openOrder(button.dataset.follow); });
   $('#new-order').addEventListener('click', showForm);
   $('#show-client-form').addEventListener('click', showForm);
   $('#back-to-orders').addEventListener('click', () => setPage('orders', true));
